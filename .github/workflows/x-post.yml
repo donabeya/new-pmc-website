@@ -1,0 +1,75 @@
+# @PostMineClan の募集ポストを 2 週に 1 回、自動で投稿する。
+# 説明・設定のしかたは x-post/README.md を参照。
+name: X 募集ポスト
+
+on:
+  schedule:
+    # 毎週土曜 21:07 (JST) = 土曜 12:07 (UTC)。cron は UTC で書く。
+    # GitHub は毎時ちょうどが混むので 7 分ずらしている。数分〜数十分遅れることがある。
+    - cron: "7 12 * * 6"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "dry-run = 文面を選ぶだけ / check-auth = キーの確認 / post = 今すぐ本当に投稿する(約 $0.03)"
+        type: choice
+        options:
+          - dry-run
+          - check-auth
+          - post
+        default: dry-run
+      text:
+        description: "使う文面の番号 (auto = 順番どおり)。最近使った文面と同じだと X に弾かれることがある"
+        type: choice
+        options:
+          - auto
+          - "1"
+          - "2"
+          - "3"
+          - "4"
+          - "5"
+          - "6"
+        default: auto
+
+permissions:
+  contents: read
+
+concurrency:
+  group: x-post
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    # Secrets はこの environment に入れて、main ブランチからだけ使えるようにする
+    environment: x-post
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: false
+          sparse-checkout: x-post
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: pip install -r x-post/requirements.txt
+
+      - name: Post
+        run: python x-post/post.py --mode "$MODE"
+        env:
+          MODE: ${{ github.event_name == 'schedule' && 'post' || inputs.mode }}
+          # 手動の post は開始日・お休みの週を無視して今すぐ投稿する(動作確認用)
+          POST_NOW: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'post' }}
+          TEXT_NUMBER: ${{ inputs.text }}
+          # 最初に自動投稿する日 (JST)。2 月までは X の予約投稿が入っているので 3 月から。
+          START_DATE: "2027-03-06"
+          # START_DATE に使う文面の番号 (posts/01.txt が 1)。あとは投稿のたびに 1 つずつ進む。
+          FIRST_INDEX: "1"
+          # 何週に 1 回投稿するか。cron は毎週動き、お休みの週はスクリプトが何もせず終わる。
+          INTERVAL_WEEKS: "2"
+          X_API_KEY: ${{ secrets.X_API_KEY }}
+          X_API_SECRET: ${{ secrets.X_API_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
